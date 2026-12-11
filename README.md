@@ -152,7 +152,11 @@ ESP32-Ausgang versorgen.
 ## Ablauf beim Start und bei einer Karte
 
 1. Der ESP32 initialisiert Servo und RFID-Leser und startet die WLAN-Verbindung.
-   Der RFID-Leser und die Masterkarte funktionieren auch ohne WLAN.
+   `WiFi.begin()` startet die Verbindung; zusätzlich ist die automatische
+   Wiederverbindung aktiviert. Ist WLAN getrennt oder schlägt die Verbindung
+   fehl, fordert die Firmware alle 15 Sekunden explizit einen neuen
+   Verbindungsversuch an. Der RFID-Leser und die Masterkarte funktionieren
+   auch ohne WLAN.
 2. Solange WLAN verfügbar ist, ruft der ESP32 `?action=listKeys` ab. Bei
    Fehlern wird alle fünf Sekunden erneut versucht, die Liste abzurufen.
    Normale Karten werden erst akzeptiert, wenn die Liste erfolgreich geladen
@@ -175,8 +179,10 @@ ESP32-Ausgang versorgen.
 7. Nicht bestätigte Buchungen bleiben gespeichert. Der ESP32 versucht bei
    vorhandener WLAN-Verbindung etwa alle 30 Sekunden, die älteste offene
    Transaktion erneut zu senden. Das gilt auch nach einem Neustart. Die lokale
-   Warteschlange fasst höchstens 20 Transaktionen. Ist sie voll oder der
-   Speicher nicht verfügbar, wird kein weiterer Kaffee ausgegeben.
+   Warteschlange fasst höchstens 50 Transaktionen. Ist sie voll oder der
+   Speicher nicht verfügbar, wird kein weiterer Kaffee ausgegeben. Beim Start
+   werden Anzahl, UID und Transaktions-ID der gespeicherten Buchungen im
+   seriellen Monitor ausgegeben.
 8. Nach dem Kartenscan wartet die Firmware zwei Sekunden bis zum nächsten
    Lesezyklus.
 
@@ -210,4 +216,5 @@ ESP32-Ausgang versorgen.
 | `ERR:ROSTER_SHEET_NOT_FOUND` | Tabellenblatt `Kaffeestrichliste` fehlt oder ist anders geschrieben. |
 | `RFID key is not in the locally loaded valid-key list.` | UID mit den Werten in Spalte A vergleichen; Format und führende/abschließende Leerzeichen prüfen. |
 | Kaffee ausgegeben, aber noch nicht registriert | WLAN prüfen. Die Buchung bleibt lokal gespeichert und wird bei Verbindung erneut gesendet. |
+| `Fehler: Ausstehende Transaktionen konnten nicht sicher gespeichert werden.` nach einer erfolgreichen Buchung | Firmware aktualisieren. Die Buchung bleibt lokal gespeichert und wird mit derselben Transaktions-ID erneut gesendet; das Apps Script muss doppelte IDs erkennen, damit der Zähler nicht nochmals erhöht wird. |
 | Zähler ändert sich, aber kein Logeintrag erscheint | Apps-Script-Ausführungen und Berechtigungen des Scripts prüfen; den aktuellen Script-Code neu bereitstellen. |

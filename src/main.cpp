@@ -16,7 +16,8 @@ constexpr unsigned long SERVO_HOLD_DURATION_MS = 8000;
 const char* MASTER_KEY_UID = "05:82:7D:78:5E:A3:00";
 constexpr unsigned long KEY_FETCH_RETRY_INTERVAL_MS = 5000;
 constexpr unsigned long PENDING_SYNC_RETRY_INTERVAL_MS = 30000;
-constexpr size_t MAX_PENDING_TRANSACTIONS = 20;
+constexpr unsigned long WIFI_RECONNECT_RETRY_INTERVAL_MS = 15000;
+constexpr size_t MAX_PENDING_TRANSACTIONS = 50;
 
 struct PendingTransaction {
   String uid;
@@ -32,12 +33,12 @@ bool masterModeActive = false;
 bool pendingQueueAvailable = false;
 unsigned long lastKeyFetchAttempt = 0;
 unsigned long lastPendingSyncAttempt = 0;
+unsigned long lastWifiReconnectAttempt = 0;
 
 const char* ssid = "MS2-NEU";
 const char* password = "#709062##";
 
-const char* deploymentID = "AKfycbyZPAah4LymBkVT4kIz6m9ddxZrkPje3PWOfRBc2kwZhefObsLcTF7PojtE1JMLJmgo";
-
+const char* deploymentID = "AKfycbySTBE65WKZQi0hF9iCSfWVVLKRC8ciZpAeXDwFIVFD6dVVj8CRbxr8_0cwfXEaU9Zp";
 
 bool isValidRequestId(const String& requestId) {
   if (requestId.isEmpty() || requestId.length() > 80) {
@@ -99,6 +100,19 @@ bool persistPendingTransactions(const std::vector<PendingTransaction>& transacti
     return false;
   }
 
+  if (transactions.empty()) {
+    if (transactionStore.isKey("pending") &&
+        !transactionStore.remove("pending")) {
+      Serial.println("Fehler: Ausstehende Transaktionen konnten nicht sicher gespeichert werden.");
+      return false;
+    }
+    if (transactionStore.isKey("pending")) {
+      Serial.println("Fehler: Ausstehende Transaktionen konnten nicht sicher gespeichert werden.");
+      return false;
+    }
+    return true;
+  }
+
   String serialized;
   for (const PendingTransaction& transaction : transactions) {
     serialized += transaction.requestId;
@@ -134,6 +148,15 @@ void loadPendingTransactions() {
     "%u ausstehende Transaktion(en) aus dem Flash geladen.\n",
     static_cast<unsigned>(pendingTransactions.size())
   );
+  for (size_t index = 0; index < pendingTransactions.size(); ++index) {
+    const PendingTransaction& transaction = pendingTransactions[index];
+    Serial.printf(
+      "[%u] UID: %s | Transaktions-ID: %s\n",
+      static_cast<unsigned>(index + 1),
+      transaction.uid.c_str(),
+      transaction.requestId.c_str()
+    );
+  }
 }
 
 String urlEncode(const String& value) {
@@ -453,10 +476,27 @@ void setup() {
   WiFi.setAutoReconnect(true);
   WiFi.begin(ssid, password);
   lastKeyFetchAttempt = millis();
+  lastWifiReconnectAttempt = millis();
   Serial.println("Warten auf RFID-Karte... Masterkey ist sofort verfuegbar.");
 }
 
 void loop() {
+  const wl_status_t wifiStatus = WiFi.status();
+  const bool wifiNeedsReconnect =
+    wifiStatus == WL_DISCONNECTED ||
+    wifiStatus == WL_CONNECTION_LOST ||
+    wifiStatus == WL_CONNECT_FAILED ||
+    wifiStatus == WL_NO_SSID_AVAIL;
+  if (wifiNeedsReconnect &&
+      millis() - lastWifiReconnectAttempt >= WIFI_RECONNECT_RETRY_INTERVAL_MS) {
+    lastWifiReconnectAttempt = millis();
+    if (WiFi.reconnect()) {
+      Serial.println("WLAN getrennt; erneuter Verbindungsversuch gestartet.");
+    } else {
+      Serial.println("WLAN getrennt; erneuter Verbindungsversuch konnte nicht gestartet werden.");
+    }
+  }
+
   if (!pendingTransactions.empty() &&
       millis() - lastPendingSyncAttempt >= PENDING_SYNC_RETRY_INTERVAL_MS) {
     processPendingTransactions();
